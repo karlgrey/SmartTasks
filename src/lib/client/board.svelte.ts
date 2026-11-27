@@ -49,6 +49,8 @@ class BoardState {
 	counts = $state<Record<Status, number>>(zeroCounts());
 	flashes = $state<Record<number, boolean>>({});
 	lastDeletedId = $state<number | null>(null);
+	// Remote comment-delete signal for an open task dialog (#1370).
+	lastDeletedComment = $state<{ taskId: number; commentId: number } | null>(null);
 	toasts = $state<{ id: number; message: string }[]>([]);
 	// Which closed status the Done lane shows: "Erledigt" (Done) or "Verworfen" (Dropped), #801.
 	closedView = $state<ClosedStatus>('Done');
@@ -210,6 +212,8 @@ class BoardState {
 					this.lastDeletedId = e.task.id;
 				}
 				else if (e.task) {
+					if (e.type === 'comment.deleted' && e.comment)
+						this.lastDeletedComment = { taskId: e.task.id, commentId: e.comment.id };
 					this.upsert(e.task, { flash: true });
 					// another user/agent may have moved the task between lanes —
 					// refresh the totals so the header never shows e.g. "13/12" (#400)
