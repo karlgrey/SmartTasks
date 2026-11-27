@@ -22,6 +22,7 @@
 	let editingDescription = $state(false);
 	let confirmDelete = $state(false);
 	let confirmPhotoDelete = $state<number | null>(null);
+	let confirmCommentDelete = $state<number | null>(null);
 	let closing = $state(false);
 	let dropping = $state(false);
 	let dropReason = $state('');
@@ -38,6 +39,7 @@
 		const current = id;
 		detail = null;
 		confirmDelete = false;
+		confirmCommentDelete = null;
 		closing = false;
 		dropping = false;
 		dropReason = '';
@@ -64,6 +66,14 @@
 			board.toast('Task was deleted');
 			close();
 		}
+	});
+
+	// Remote comment delete (#1370): another tab/user removed a comment of this task.
+	$effect(() => {
+		const sig = board.lastDeletedComment;
+		if (!sig || sig.taskId !== id) return;
+		board.lastDeletedComment = null;
+		if (detail) detail.comments = detail.comments.filter((c) => c.id !== sig.commentId);
 	});
 
 	function close() {
@@ -119,6 +129,21 @@
 			});
 			detail?.comments.push(comment);
 			commentBody = '';
+		} catch (err) {
+			board.toast((err as Error).message);
+		}
+	}
+
+	// Two-step confirm like photos/tasks: first click arms, second click deletes (#1370).
+	async function removeComment(commentId: number) {
+		if (confirmCommentDelete !== commentId) {
+			confirmCommentDelete = commentId;
+			return;
+		}
+		confirmCommentDelete = null;
+		try {
+			await api(`/api/tasks/${id}/comments/${commentId}`, { method: 'DELETE' });
+			if (detail) detail.comments = detail.comments.filter((c) => c.id !== commentId);
 		} catch (err) {
 			board.toast((err as Error).message);
 		}
@@ -455,7 +480,19 @@
 			<h3>Comments</h3>
 			{#each detail.comments as c (c.id)}
 				<article>
-					<header>{userName(c.authorId)} · {fmt(c.createdAt)}</header>
+					<header>
+						<span>{userName(c.authorId)} · {fmt(c.createdAt)}</span>
+						<button
+							type="button"
+							class="comment-delete"
+							class:armed={confirmCommentDelete === c.id}
+							aria-label="Delete comment"
+							title="Delete comment"
+							onclick={() => removeComment(c.id)}
+						>
+							{confirmCommentDelete === c.id ? 'Really delete?' : '🗑'}
+						</button>
+					</header>
 					<div class="rendered">{@html renderMarkdown(c.body)}</div>
 				</article>
 			{/each}
@@ -787,6 +824,24 @@
 	.comments article header {
 		font-size: 12px;
 		color: var(--muted);
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 8px;
+	}
+	.comments article header .comment-delete {
+		padding: 0 2px;
+		border: 0;
+		background: none;
+		color: var(--muted);
+		font-size: 12px;
+		cursor: pointer;
+		opacity: 0.6;
+	}
+	.comments article header .comment-delete:hover,
+	.comments article header .comment-delete.armed {
+		opacity: 1;
+		color: var(--danger);
 	}
 	.comments form {
 		display: grid;
