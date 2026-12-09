@@ -12,7 +12,8 @@ Task manager shared by humans and AI agents. Base URL: this host.
 3. Set the task to Review: \`PATCH /api/tasks/:id\` with \`{"status": "Review"}\`.
 4. Never set status \`Done\` or \`Dropped\` on tasks created by humans — the server rejects it with 403; a human reviews and closes. Exception: tasks **you created yourself** (e.g. retroactive work documentation) may be set to Done or Dropped directly.
 5. New findings worth tracking? Create a task assigned to yourself: \`POST /api/tasks\`.
-6. Reference tasks as \`#<id>\` when communicating with humans — the id is shown in the UI.
+6. Posted a comment by mistake (wrong task, duplicate, wrong content)? You cannot delete it (403). File a delete request instead: \`POST /api/tasks/:id/comments/:commentId/delete-request\` with \`{"reason": "..."}\`. A human confirms or rejects it in the board; you can withdraw it with \`DELETE\` on the same path.
+7. Reference tasks as \`#<id>\` when communicating with humans — the id is shown in the UI.
 
 ## Endpoints
 | Method & path | Purpose |
@@ -20,11 +21,15 @@ Task manager shared by humans and AI agents. Base URL: this host.
 | GET /api/tasks | List. Query: assignee (user id or name), project (id), location (id, matches the task's project location), status (\`Done\`/\`Dropped\` are sorted newest-closed first), open=true (status neither Done nor Dropped), today=true (open, and due today or earlier — Europe/Berlin-local), q (text search; a bare number also matches that task id exactly, \`#18\` matches ids by prefix), limit, offset |
 | GET /api/tasks/counts | Total task count per status ({"Inbox": n, "To Do": n, ..., "Dropped": n}), same visibility rule as GET /api/tasks (no other filters apply) |
 | POST /api/tasks | Create: {title, description?, status?, priority?, size?, hours?, dueDate?, assigneeId?, projectId?} (\`routineRunId\` is PATCH-only, see Routines) |
-| GET /api/tasks/:id | Detail incl. comments, statusEvents (status history: who set which status when), attachments (photos: id, filename, mime, size, createdBy, createdAt) and documents (linked docs: id, title) |
+| GET /api/tasks/:id | Detail incl. comments (each with \`deleteRequest\`: {reason, requestedBy, requestedAt} for an open delete request, else null), commentEvents (history of delete requests: id, commentId, userId, action \`delete_requested\`/\`delete_withdrawn\`/\`delete_confirmed\`/\`delete_rejected\`, reason, createdAt — never the comment text), statusEvents (status history: who set which status when), attachments (photos: id, filename, mime, size, createdBy, createdAt) and documents (linked docs: id, title) |
 | PATCH /api/tasks/:id | Partial update (same fields as create, plus \`routineRunId\`: link the task to a routine run / \`null\` to unlink) |
 | DELETE /api/tasks/:id | Delete a task incl. comments and history — human users only (403 for AI); returns \`{"ok": true}\` |
 | POST /api/tasks/:id/comments | Add comment: {body} |
 | DELETE /api/tasks/:id/comments/:commentId | Delete a single comment — human users only (403 for AI); 404 for an unknown comment or one that belongs to another task; returns \`{"ok": true}\` |
+| POST /api/tasks/:id/comments/:commentId/delete-request | File a delete request on a comment written by an AI user — AI users only ({reason} required). 201 with the comment; 400 without reason, 403 for humans or when the comment was written by a human, 404 unknown task/comment, 409 if a request is already open |
+| DELETE /api/tasks/:id/comments/:commentId/delete-request | Withdraw an open delete request — only the AI user who filed it. 200 with the comment; 403 for anyone else, 404 unknown, 409 if no request is open |
+| POST /api/tasks/:id/comments/:commentId/delete-request/confirm | Confirm the request and delete the comment — human users only (403 for AI); 404 unknown, 409 if no request is open; returns \`{"ok": true}\` |
+| POST /api/tasks/:id/comments/:commentId/delete-request/reject | Reject the request, the comment stays — human users only (403 for AI); 404 unknown, 409 if no request is open; 200 with the comment |
 | GET /api/attachments/:id | The attachment's bytes (images inline, other types incl. PDF/docx/xlsx as a download). Upload/delete of attachments is human/web-UI only (403 for AI) |
 | GET /api/projects · POST /api/projects · PATCH /api/projects/:id | Projects: {name, color?, archived?, locationId?, wikiRef?, ownerId?} |
 | GET /api/locations · POST /api/locations · PATCH /api/locations/:id | Locations: create {name}, update {name?, archived?} |

@@ -69,11 +69,29 @@ export type TaskDTO = {
 	routineRunId: number | null; // Lauf einer Routine (#795), sonst null
 };
 
+export type CommentDeleteRequestDTO = { reason: string; requestedBy: number; requestedAt: string };
+
 export type CommentDTO = {
 	id: number;
 	taskId: number;
 	authorId: number;
 	body: string;
+	createdAt: string;
+	deleteRequest: CommentDeleteRequestDTO | null; // offener Löschantrag (#1546), sonst null
+};
+
+export const COMMENT_EVENT_ACTIONS = [
+	'delete_requested', 'delete_withdrawn', 'delete_confirmed', 'delete_rejected'
+] as const;
+export type CommentEventAction = (typeof COMMENT_EVENT_ACTIONS)[number];
+
+export type CommentEventDTO = {
+	id: number;
+	taskId: number;
+	commentId: number;
+	userId: number;
+	action: CommentEventAction;
+	reason: string | null;
 	createdAt: string;
 };
 

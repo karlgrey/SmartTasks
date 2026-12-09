@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
+	import { formatBerlin } from '$lib/date-utils';
 	import { api } from '$lib/client/api';
 	import { renderMarkdown } from '$lib/client/markdown';
 	import type { DocumentDTO, TaskRefDTO, TaskDTO } from '$lib/types';
@@ -23,7 +24,7 @@
 	const project = $derived(data.projects.find((p) => p.id === doc?.projectId) ?? null);
 	const projectName = $derived(project ? `${project.ownerId != null ? '🔒 ' : ''}${project.name}` : null);
 	const userName = (uid: number) => data.users.find((u) => u.id === uid)?.name ?? '—';
-	const fmt = (iso: string) => iso.slice(0, 16).replace('T', ' ');
+	const fmt = formatBerlin;
 
 	$effect(() => {
 		const current = id;

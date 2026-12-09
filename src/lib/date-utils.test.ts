@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { todayInBerlin } from './date-utils';
+import { todayInBerlin, formatBerlin } from './date-utils';
 
 describe('todayInBerlin', () => {
 	afterEach(() => vi.useRealTimers());
@@ -18,5 +18,20 @@ describe('todayInBerlin', () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date('2026-01-01T23:30:00Z')); // 00:30 CET on the 2nd
 		expect(todayInBerlin()).toBe('2026-01-02');
+	});
+});
+
+describe('formatBerlin', () => {
+	it('shows winter time (UTC+1)', () => {
+		expect(formatBerlin('2026-12-09T16:22:29.870Z')).toBe('2026-12-09 17:22');
+	});
+	it('shows summer time (UTC+2)', () => {
+		expect(formatBerlin('2026-07-01T10:00:00.000Z')).toBe('2026-07-01 12:00');
+	});
+	it('rolls over the date at midnight', () => {
+		expect(formatBerlin('2026-12-31T23:30:00.000Z')).toBe('2027-01-01 00:30');
+	});
+	it('leaves date-only values unchanged', () => {
+		expect(formatBerlin('2026-10-05')).toBe('2026-10-05');
 	});
 });
