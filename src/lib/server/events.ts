@@ -1,7 +1,7 @@
 import type { TaskDTO, CommentDTO } from '$lib/types';
 
 export type TaskEvent = {
-	type: 'task.created' | 'task.updated' | 'comment.created' | 'comment.deleted' | 'task.deleted';
+	type: 'task.created' | 'task.updated' | 'comment.created' | 'comment.updated' | 'comment.deleted' | 'task.deleted';
 	task: TaskDTO;
 	comment?: CommentDTO;
 };

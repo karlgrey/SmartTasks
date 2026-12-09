@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
+	import { formatBerlin } from '$lib/date-utils';
 	import { api } from '$lib/client/api';
 	import { renderMarkdown } from '$lib/client/markdown';
 	import RhythmFields from '$lib/components/RhythmFields.svelte';
@@ -135,7 +136,7 @@
 		}
 	}
 
-	const fmt = (iso: string | null) => (iso ? iso.slice(0, 16).replace('T', ' ') : '—');
+	const fmt = (iso: string | null) => (iso ? formatBerlin(iso) : '—');
 </script>
 
 {#if error}<p class="error" role="alert">{error}</p>{/if}

@@ -1,15 +1,16 @@
 import { and, eq, notInArray, or, like, sql, asc, desc, type SQL } from 'drizzle-orm';
 import type { Db } from './db';
-import { tasks, users, comments, projects, statusEvents, attachments, documentTasks, routines, routineRuns } from './db/schema';
+import { tasks, users, comments, commentEvents, projects, statusEvents, attachments, documentTasks, routines, routineRuns } from './db/schema';
 import { ServiceError } from './errors';
 import type { SafeUser } from './auth';
 import { deleteTaskAttachments, uploadsDir } from './attachments-service';
-import { STATUSES, PRIORITIES, SIZES, CLOSED_STATUSES, isClosed, type Status, type Priority, type Size, type TaskDTO, type CommentDTO, type StatusEventDTO, type AttachmentDTO, type DocRefDTO, type RunStatus } from '$lib/types';
+import { STATUSES, PRIORITIES, SIZES, CLOSED_STATUSES, isClosed, type Status, type Priority, type Size, type TaskDTO, type CommentDTO, type CommentEventDTO, type StatusEventDTO, type AttachmentDTO, type DocRefDTO, type RunStatus } from '$lib/types';
 import { parseTicketQuery } from '$lib/ticket-query';
 import { todayInBerlin } from '$lib/date-utils';
 import { listDocRefsForTask } from './documents-service';
 import { assertTaskVisible, assertProjectUsable, assertVisibleByProject, taskVisibilityCond } from './visibility';
 import { assertRunLinkable, bindTaskToRun, releaseRunsOfTask, syncRunFromTask } from './routines-service';
+import { toCommentDTO } from './comments-service';
 
 export type TaskFilters = {
 	assignee?: string;
@@ -224,6 +225,7 @@ export function getTask(
 	id: number
 ): TaskDTO & {
 	comments: CommentDTO[];
+	commentEvents: CommentEventDTO[];
 	statusEvents: StatusEventDTO[];
 	attachments: AttachmentDTO[];
 	documents: DocRefDTO[];
@@ -238,6 +240,12 @@ export function getTask(
 		.from(comments)
 		.where(eq(comments.taskId, id))
 		.orderBy(asc(comments.createdAt))
+		.all();
+	const cEvents = db
+		.select()
+		.from(commentEvents)
+		.where(eq(commentEvents.taskId, id))
+		.orderBy(asc(commentEvents.createdAt), asc(commentEvents.id))
 		.all();
 	const events = db
 		.select()
@@ -270,7 +278,8 @@ export function getTask(
 		...task,
 		routine,
 		routineRun,
-		comments: taskComments,
+		comments: taskComments.map(toCommentDTO),
+		commentEvents: cEvents,
 		statusEvents: events,
 		attachments: taskAttachments,
 		documents: listDocRefsForTask(db, user, id)
@@ -347,6 +356,7 @@ export function deleteTask(db: Db, user: SafeUser, id: number, uploadsPath = upl
 		releaseRunsOfTask(tx, id);
 		tx.delete(documentTasks).where(eq(documentTasks.taskId, id)).run();
 		tx.delete(comments).where(eq(comments.taskId, id)).run();
+		tx.delete(commentEvents).where(eq(commentEvents.taskId, id)).run();
 		tx.delete(statusEvents).where(eq(statusEvents.taskId, id)).run();
 		tx.delete(tasks).where(eq(tasks.id, id)).run();
 	});

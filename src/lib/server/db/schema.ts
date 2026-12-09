@@ -1,7 +1,7 @@
 import { sqliteTable, integer, text, real, primaryKey, unique, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 // Relative import (not $lib) on purpose: schema.ts is also loaded by drizzle-kit
 // and the plain-tsx scripts in scripts/, which don't know SvelteKit aliases.
-import { STATUSES, PRIORITIES, SIZES, RUN_STATUSES, type Rhythm } from '../../types';
+import { STATUSES, PRIORITIES, SIZES, RUN_STATUSES, COMMENT_EVENT_ACTIONS, type Rhythm } from '../../types';
 
 export const users = sqliteTable('users', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
@@ -82,6 +82,26 @@ export const comments = sqliteTable('comments', {
 		.notNull()
 		.references(() => users.id),
 	body: text('body').notNull(),
+	createdAt: text('created_at').notNull(),
+	// offener Löschantrag einer KI (#1546); alle drei null = kein Antrag
+	deleteRequestedBy: integer('delete_requested_by').references(() => users.id),
+	deleteReason: text('delete_reason'),
+	deleteRequestedAt: text('delete_requested_at')
+});
+
+// Historie der Löschanträge (#1546). commentId ohne FK: der Kommentar wird bei
+// Bestätigung gelöscht, der Eintrag bleibt (ohne Kommentartext).
+export const commentEvents = sqliteTable('comment_events', {
+	id: integer('id').primaryKey({ autoIncrement: true }),
+	taskId: integer('task_id')
+		.notNull()
+		.references(() => tasks.id),
+	commentId: integer('comment_id').notNull(),
+	userId: integer('user_id')
+		.notNull()
+		.references(() => users.id),
+	action: text('action', { enum: COMMENT_EVENT_ACTIONS }).notNull(),
+	reason: text('reason'),
 	createdAt: text('created_at').notNull()
 });
 

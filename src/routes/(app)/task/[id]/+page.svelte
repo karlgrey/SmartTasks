@@ -6,10 +6,12 @@
 	import { renderMarkdown } from '$lib/client/markdown';
 	import { downscaleImage } from '$lib/client/image';
 	import { BOARD_STATUSES, PRIORITIES, SIZES } from '$lib/types';
-	import type { TaskDTO, CommentDTO, Status, Priority, Size, StatusEventDTO, AttachmentDTO, DocRefDTO, DocumentDTO } from '$lib/types';
+	import { formatBerlin } from '$lib/date-utils';
+	import type { TaskDTO, CommentDTO, CommentEventDTO, Status, Priority, Size, StatusEventDTO, AttachmentDTO, DocRefDTO, DocumentDTO } from '$lib/types';
 
 	type Detail = TaskDTO & {
 		comments: CommentDTO[];
+		commentEvents: CommentEventDTO[];
 		statusEvents: StatusEventDTO[];
 		attachments: AttachmentDTO[];
 		documents: DocRefDTO[];
@@ -74,7 +76,25 @@
 		if (!sig || sig.taskId !== id) return;
 		board.lastDeletedComment = null;
 		if (detail) detail.comments = detail.comments.filter((c) => c.id !== sig.commentId);
+		reloadDetail(); // keeps the history (comment events) in sync
 	});
+
+	// Remote comment update (#1546): delete request filed/withdrawn/rejected.
+	$effect(() => {
+		const sig = board.lastUpdatedComment;
+		if (!sig || sig.taskId !== id) return;
+		board.lastUpdatedComment = null;
+		reloadDetail();
+	});
+
+	function reloadDetail() {
+		const current = id;
+		api<Detail>(`/api/tasks/${current}`)
+			.then((d) => {
+				if (current === id) detail = d;
+			})
+			.catch(() => {});
+	}
 
 	function close() {
 		goto(`/${page.url.search}`, { noScroll: true });
@@ -144,6 +164,26 @@
 		try {
 			await api(`/api/tasks/${id}/comments/${commentId}`, { method: 'DELETE' });
 			if (detail) detail.comments = detail.comments.filter((c) => c.id !== commentId);
+		} catch (err) {
+			board.toast((err as Error).message);
+		}
+	}
+
+	// Löschantrag einer KI (#1546): Mensch bestätigt (Kommentar wird gelöscht) oder lehnt ab.
+	async function confirmDeleteRequest(commentId: number) {
+		try {
+			await api(`/api/tasks/${id}/comments/${commentId}/delete-request/confirm`, { method: 'POST' });
+			if (detail) detail.comments = detail.comments.filter((c) => c.id !== commentId);
+			reloadDetail();
+		} catch (err) {
+			board.toast((err as Error).message);
+		}
+	}
+
+	async function rejectDeleteRequest(commentId: number) {
+		try {
+			await api(`/api/tasks/${id}/comments/${commentId}/delete-request/reject`, { method: 'POST' });
+			reloadDetail();
 		} catch (err) {
 			board.toast((err as Error).message);
 		}
@@ -237,7 +277,42 @@
 
 	const userName = (uid: number | null) =>
 		board.users.find((u) => u.id === uid)?.name ?? '—';
-	const fmt = (iso: string) => iso.slice(0, 16).replace('T', ' ');
+	const fmt = formatBerlin;
+
+	// Status- und Kommentar-Ereignisse gemeinsam, chronologisch (#1546).
+	const commentEventText = (ev: CommentEventDTO) => {
+		const n = `Kommentar #${ev.commentId}`;
+		switch (ev.action) {
+			case 'delete_requested':
+				return `Löschantrag ${n}: „${ev.reason ?? ''}"`;
+			case 'delete_withdrawn':
+				return `Löschantrag ${n} zurückgezogen`;
+			case 'delete_confirmed':
+				return `${n} gelöscht (Löschantrag bestätigt)`;
+			case 'delete_rejected':
+				return `Löschantrag ${n} abgelehnt`;
+		}
+	};
+	const history = $derived(
+		detail
+			? [
+					...detail.statusEvents.map((ev) => ({
+						key: `s${ev.id}`,
+						at: ev.createdAt,
+						id: ev.id,
+						text: `${ev.fromStatus ? `${ev.fromStatus} → ` : '→ '}${ev.toStatus}`,
+						userId: ev.userId
+					})),
+					...(detail.commentEvents ?? []).map((ev) => ({
+						key: `c${ev.id}`,
+						at: ev.createdAt,
+						id: ev.id,
+						text: commentEventText(ev),
+						userId: ev.userId
+					}))
+				].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.key < b.key ? -1 : 1))
+			: []
+	);
 
 	function autosize(el: HTMLTextAreaElement) {
 		const resize = () => {
@@ -479,9 +554,12 @@
 		<section class="comments">
 			<h3>Comments</h3>
 			{#each detail.comments as c (c.id)}
-				<article>
+				<article class:delete-requested={!!c.deleteRequest}>
 					<header>
-						<span>{userName(c.authorId)} · {fmt(c.createdAt)}</span>
+						<span>
+							{userName(c.authorId)} · {fmt(c.createdAt)}
+							{#if c.deleteRequest}<span class="pill-delete">Löschantrag</span>{/if}
+						</span>
 						<button
 							type="button"
 							class="comment-delete"
@@ -494,6 +572,21 @@
 						</button>
 					</header>
 					<div class="rendered">{@html renderMarkdown(c.body)}</div>
+					{#if c.deleteRequest}
+						<div class="delete-request">
+							<div>
+								Begründung: {c.deleteRequest.reason} · {userName(c.deleteRequest.requestedBy)} · {fmt(c.deleteRequest.requestedAt)}
+							</div>
+							<div class="delete-request-actions">
+								<button type="button" class="dr-confirm" onclick={() => confirmDeleteRequest(c.id)}>
+									Löschen bestätigen
+								</button>
+								<button type="button" class="dr-reject" onclick={() => rejectDeleteRequest(c.id)}>
+									Ablehnen
+								</button>
+							</div>
+						</div>
+					{/if}
 				</article>
 			{/each}
 			<form onsubmit={addComment}>
@@ -508,10 +601,8 @@
 				{#if detail.statusEvents.length === 0 && detail.completedAt}
 					<div>Completed · {fmt(detail.completedAt)}</div>
 				{/if}
-				{#each detail.statusEvents as ev (ev.id)}
-					<div>
-						{ev.fromStatus ? `${ev.fromStatus} → ` : '→ '}{ev.toStatus} · {userName(ev.userId)} · {fmt(ev.createdAt)}
-					</div>
+				{#each history as ev (ev.key)}
+					<div>{ev.text} · {userName(ev.userId)} · {fmt(ev.at)}</div>
 				{/each}
 			</div>
 			<button
@@ -842,6 +933,41 @@
 	.comments article header .comment-delete.armed {
 		opacity: 1;
 		color: var(--danger);
+	}
+	.comments article.delete-requested {
+		border-left: 4px solid var(--danger);
+		background: color-mix(in srgb, var(--danger) 7%, transparent);
+	}
+	.pill-delete {
+		display: inline-block;
+		margin-left: 6px;
+		padding: 0 8px;
+		border-radius: 999px;
+		background: var(--danger);
+		color: #fff;
+		font-size: 11px;
+		font-weight: 600;
+	}
+	.delete-request {
+		margin-top: 6px;
+		display: grid;
+		gap: 6px;
+		font-size: 13px;
+	}
+	.delete-request-actions {
+		display: flex;
+		gap: 8px;
+	}
+	.comments button.dr-confirm {
+		justify-self: auto;
+		background: var(--danger);
+		color: #fff;
+	}
+	.comments button.dr-reject {
+		justify-self: auto;
+		background: none;
+		border: 1px solid var(--border);
+		color: var(--text);
 	}
 	.comments form {
 		display: grid;

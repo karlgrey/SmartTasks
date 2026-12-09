@@ -7,7 +7,9 @@ import type { Db } from './db';
 const EXPECTED = [
 	'api_keys.user_id',
 	'attachments.created_by',
+	'comment_events.user_id',
 	'comments.author_id',
+	'comments.delete_requested_by',
 	'documents.created_by',
 	'projects.owner_id',
 	'routines.assignee_id',
@@ -29,7 +31,12 @@ function seedData(db: Db, u: number, tag: string) {
 			.prepare('INSERT INTO tasks (title, status, assignee_id, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?)')
 			.run('T1-' + tag, 'Inbox', u, u, NOW, NOW).lastInsertRowid
 	);
-	c.prepare('INSERT INTO comments (task_id, author_id, body, created_at) VALUES (?,?,?,?)').run(t1, u, 'c', NOW);
+	c.prepare(
+		'INSERT INTO comments (task_id, author_id, body, created_at, delete_requested_by, delete_reason, delete_requested_at) VALUES (?,?,?,?,?,?,?)'
+	).run(t1, u, 'c', NOW, u, 'falsch gepostet', NOW);
+	c.prepare('INSERT INTO comment_events (task_id, comment_id, user_id, action, reason, created_at) VALUES (?,?,?,?,?,?)').run(
+		t1, 1, u, 'delete_requested', 'falsch gepostet', NOW
+	);
 	c.prepare('INSERT INTO status_events (task_id, user_id, to_status, created_at) VALUES (?,?,?,?)').run(t1, u, 'Inbox', NOW);
 	c.prepare('INSERT INTO attachments (task_id, filename, mime, size, created_by, created_at) VALUES (?,?,?,?,?,?)').run(
 		t1, 'f.txt', 'text/plain', 1, u, NOW
@@ -62,7 +69,7 @@ function setup() {
 }
 
 describe('findUserFkColumns', () => {
-	it('liefert genau die erwarteten 11 FK-Spalten auf users.id (Drift-Wächter)', () => {
+	it('liefert genau die erwarteten 13 FK-Spalten auf users.id (Drift-Wächter)', () => {
 		// Neue FK-Spalte auf users? Dann hier eintragen UND in merge-user.ts
 		// entscheiden: umhängen (update) oder löschen (delete).
 		const cols = findUserFkColumns(testDb()).map((c) => `${c.table}.${c.column}`).sort();
@@ -82,7 +89,7 @@ describe('mergeUser', () => {
 		expect(r.dryRun).toBe(false);
 		expect(r.from).toEqual({ id: from.id, name: 'Claude' });
 		expect(r.to).toEqual({ id: to.id, name: 'Micha' });
-		expect(r.columns).toHaveLength(11);
+		expect(r.columns).toHaveLength(13);
 		for (const c of r.columns) {
 			expect(c.after).toBe(0);
 			expect(c.before).toBe(1);
